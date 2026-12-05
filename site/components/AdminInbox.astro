@@ -1,11 +1,9 @@
 ---
 import AdminIcon from './AdminIcon.astro';
+import AdminMessage from './AdminMessage.astro';
+import { topic, summary, date } from '../lib/admin-message.js';
 const { items, unread, search, filter, inboxReady, hasNext, page, selectedId } = Astro.props;
 const selected = items.find(item => item.id === selectedId) || items[0];
-const topicHeader = /^Topic:[ \t]*([^\r\n]+)\r?\n[ \t]*\r?\n/i;
-const topic = item => item.message.match(topicHeader)?.[1].trim();
-const summary = item => topic(item) || item.message.split(/\r?\n/).find(line => line.trim())?.trim().slice(0, 100) || 'Contact message';
-const date = value => new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Dhaka' }).format(new Date(value));
 const day = new Intl.DateTimeFormat('en', { dateStyle: 'short', timeZone: 'Asia/Dhaka' });
 const today = day.format(new Date());
 const clock = new Intl.DateTimeFormat('en', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Dhaka' });
@@ -19,12 +17,7 @@ const url = (currentPage, id) => {
   if (id) query.set('message', id);
   return '/admin?' + query;
 };
-const actionUrl = selected && url(page, selected.id);
-const subject = selected && summary(selected);
-const reply = selected && 'mailto:' + encodeURIComponent(selected.email).replace('%40', '@') + '?subject=' + encodeURIComponent('Re: ' + subject);
-const forward = selected && 'mailto:?subject=' + encodeURIComponent('Fwd: ' + subject) + '&body=' + encodeURIComponent(
-  'Forwarded message\r\nFrom: ' + selected.name + ' <' + selected.email + '>\r\nDate: ' + date(selected.created_at) + '\r\n\r\n' + selected.message
-);
+
 ---
 <section aria-labelledby="inbox-title">
   <header class="admin-inbox-head">
@@ -34,7 +27,7 @@ const forward = selected && 'mailto:?subject=' + encodeURIComponent('Fwd: ' + su
     </div>
     <p class="admin-muted">Manage messages and inquiries from your portfolio.</p>
     {!inboxReady && <p class="form-status">The public contact form is temporarily unavailable.</p>}
-    <form method="get" action="/admin" class="admin-tools inbox-tools" data-live-filters="inbox">
+    <form method="get" action="/admin" class="admin-tools inbox-tools" data-admin-filter>
       <input type="hidden" name="section" value="inbox" />
       <label class="admin-search"><AdminIcon name="search" /><input aria-label="Search messages" placeholder="Search messages…" name="q" type="search" maxlength="100" value={search} /></label>
       <label class="admin-inline-label">Status<select name="status">
@@ -46,53 +39,22 @@ const forward = selected && 'mailto:?subject=' + encodeURIComponent('Fwd: ' + su
       <noscript><button class="button secondary">Apply filters</button></noscript>
     </form>
   </header>
-  <div class="admin-inbox-split" data-live-results="inbox">
+  <div class="admin-inbox-split" data-inbox-results>
     <div class="inbox-index">
       {items.length ? <ul class="inbox-rows">
-        {items.map(item => <li><a href={url(page, item.id) + '#message-detail'} class:list={[{ 'is-unread': !item.read_at }]} aria-current={selected?.id === item.id ? 'true' : undefined}>
+        {items.map(item => <li><a data-admin-select={item.id} href={url(page, item.id) + '#message-detail'} class:list={[{ 'is-unread': !item.read_at }]} aria-current={selected?.id === item.id ? 'true' : undefined}>
           <span class="inbox-row-icon">{!item.read_at && <><span class="inbox-dot" aria-hidden="true"></span><span class="admin-sr-only">Unread</span></>}</span>
           <span class="inbox-row-text"><strong title={item.name}>{item.name}</strong>{topic(item) ? <span class="badge inbox-topic">{topic(item)}</span> : <span>{summary(item)}</span>}</span>
           <span class="inbox-row-meta"><time datetime={item.created_at} title={date(item.created_at)}>{compactDate(item.created_at)}</time>{item.starred && <AdminIcon name="star" />}</span>
         </a></li>)}
       </ul> : <p class="admin-empty">No messages in this view.</p>}
       {(page > 1 || hasNext) && <nav class="admin-pagination" aria-label="Message pages">
-        {page > 1 && <a class="button secondary" href={url(page - 1)}>Previous</a>}
-        <span>Page {page}</span>
-        {hasNext && <a class="button secondary" href={url(page + 1)}>Next</a>}
+        {page > 1 && <a class="button secondary" data-admin-page href={url(page - 1)}>Previous</a>}
+        <span tabindex="-1" data-page-number>Page {page}</span>
+        {hasNext && <a class="button secondary" data-admin-page href={url(page + 1)}>Next</a>}
       </nav>}
     </div>
-    {selected && <article id="message-detail" class="inbox-detail" aria-labelledby="message-title">
-      <h3 id="message-title">{subject}</h3>
-      <header class="inbox-sender">
-        <span class="inbox-avatar" aria-hidden="true">{Array.from(selected.name)[0]?.toLocaleUpperCase()}</span>
-        <div><strong>{selected.name}</strong><div class="inbox-email"><span class="admin-muted">{selected.email}</span>
-          <button type="button" class="button secondary inbox-copy" data-copy-email={selected.email} aria-label="Copy email address" title="Copy email address"><AdminIcon name="copy" /></button>
-          <span class="admin-muted" data-copy-feedback aria-live="polite"></span>
-        </div></div>
-        <time class="admin-muted" datetime={selected.created_at}>{date(selected.created_at)}</time>
-        <form method="post" action={actionUrl}>
-          <input type="hidden" name="id" value={selected.id} />
-          <input type="hidden" name="starred" value={selected.starred ? 'no' : 'yes'} />
-          <button class:list={['btn btn-outline button secondary inbox-star', { 'is-starred': selected.starred }]} name="action" value="star-message" aria-label="Star message" aria-pressed={selected.starred}><AdminIcon name="star" /></button>
-        </form>
-      </header>
-      <div class="admin-message">{selected.message.replace(topicHeader, '').split(/(?:\r?\n[ \t]*){2,}/).map(paragraph => <p>{paragraph}</p>)}</div>
-      <div class="actions inbox-actions">
-        <a class="btn btn-primary button inbox-reply" href={reply}><AdminIcon name="reply" />Reply</a>
-        <a class="btn btn-outline button secondary" href={forward}><AdminIcon name="forward" />Forward</a>
-        <form method="post" action={actionUrl}>
-          <input type="hidden" name="id" value={selected.id} />
-          <input type="hidden" name="read" value={selected.read_at ? 'no' : 'yes'} />
-          <button class="btn btn-outline button secondary" name="action" value="mark-message"><AdminIcon name="inbox" />Mark as {selected.read_at ? 'unread' : 'read'}</button>
-        </form>
-        <details class="admin-confirm inbox-delete"><summary class="button secondary"><AdminIcon name="delete" />Delete</summary>
-          <form method="post" action={actionUrl}>
-            <input type="hidden" name="id" value={selected.id} />
-            <label><span><input type="checkbox" name="confirm" value="yes" required /> Permanently delete this message</span></label>
-            <button class="button secondary" name="action" value="delete-message">Delete message</button>
-          </form>
-        </details>
-      </div>
-    </article>}
+    {selected && <AdminMessage {selected} actionUrl={url(page, selected.id)} />}
+    {items.map(item => <template data-admin-item={item.id}><AdminMessage selected={item} actionUrl={url(page, item.id)} /></template>)}
   </div>
 </section>

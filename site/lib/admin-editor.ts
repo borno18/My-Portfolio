@@ -106,15 +106,8 @@ export function setupArticleEditor(form: HTMLFormElement) {
     timer = setTimeout(() => void renderPreview(), 300);
   });
 
-  let dirty = false;
-  form.addEventListener('input', () => { dirty = true; });
-  form.addEventListener('submit', () => { dirty = false; });
-  window.addEventListener('beforeunload', event => {
-    if (!dirty) return;
-    event.preventDefault();
-    event.returnValue = '';
-  });
   setupCover(form);
+  return cancelPreview;
 }
 
 function setupCover(form: HTMLFormElement) {

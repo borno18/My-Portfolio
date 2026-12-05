@@ -7,9 +7,7 @@ import { projectDisplay } from '../lib/work.js';
 import { listRepositories } from '../lib/github.js';
 import { clearPublicCache } from '../lib/public-cache.js';
 import AdminIcon from '../components/AdminIcon.astro';
-import AdminInbox from '../components/AdminInbox.astro';
-import AdminBlog from '../components/AdminBlog.astro';
-import AdminBlogResults from '../components/AdminBlogResults.astro';
+import AdminTextWorkspace from '../components/AdminTextWorkspace.astro';
 import AdminPhotos from '../components/AdminPhotos.astro';
 import AdminProjects from '../components/AdminProjects.astro';
 import '../admin.css';
@@ -48,8 +46,11 @@ let notice = statuses.get(params.get('saved')) || '';
 let factor;
 let qr;
 const owner = db ? await ownerSession(db) : { user: null, verified: false };
-const articleListRequest = Astro.request.method === 'GET' && section === 'blog' && params.get('view') === 'article-list';
-if (articleListRequest && !owner.verified) return new Response(null, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
+const textSection = section === 'blog' || section === 'inbox';
+const workspaceRequest = textSection && Astro.request.headers.get('X-Admin-Workspace') === '1';
+if (workspaceRequest && !owner.verified) {
+  return new Response(null, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
+}
 let items = [];
 let post;
 let preview;
@@ -234,6 +235,10 @@ if (Astro.request.method === 'POST') {
     notice = error instanceof InputError ? error.message : action === 'publish-photo'
       ? 'The photograph could not be saved. Check the gallery before trying again.'
       : 'The request failed. Check the dashboard before trying again.';
+    if (workspaceRequest) return new Response(notice, {
+      status: Astro.response.status,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, no-store' },
+    });
   }
 }
 
@@ -242,12 +247,13 @@ if (owner.user && !owner.verified && !factor) {
   factor = data?.totp?.[0]?.id;
 }
 if (owner.verified) {
-  const unreadCount = articleListRequest ? 0 : db.from('portfolio_messages').select('id', { count: 'exact', head: true }).is('read_at', null).then(result => result.count ?? 0);
+  const unreadCount = db.from('portfolio_messages').select('id', { count: 'exact', head: true }).is('read_at', null).then(result => result.count ?? 0);
   let result;
   if (section === 'blog') {
     const posts = db.from('portfolio_posts');
     const matching = query => search ? query.ilike('title', '%' + search.replace(/[\\%_]/g, '\\$&') + '%') : query;
-    const list = postFilter(matching(posts.select('slug,title,status,published_at,updated_at,cover_path,cover_alt', { count: 'exact' })), filter)
+    const columns = 'slug,title,description,body,status,cover_path,cover_alt,featured,updated_at,published_at';
+    const list = postFilter(matching(posts.select(columns, { count: 'exact' })), filter)
       .order('updated_at', { ascending: false, nullsFirst: false }).order('published_at', { ascending: false, nullsFirst: false })
       .order('slug').range((repoPage - 1) * postSize, repoPage * postSize - 1);
     const listed = await list;
@@ -255,11 +261,11 @@ if (owner.verified) {
     items = listed.data || [];
     postCount = listed.count ?? 0;
     hasNext = listed.count > repoPage * postSize;
-    if (articleListRequest) originalSlug = editing || '';
-    else if (!post) {
+    if (!post) {
       originalSlug = editing === '_new' ? '' : editing || items[0]?.slug || '';
-      if (originalSlug) {
-        const detail = await posts.select('slug,title,description,body,status,cover_path,cover_alt,featured,updated_at,published_at').eq('slug', originalSlug).maybeSingle();
+      post = items.find(item => item.slug === originalSlug);
+      if (originalSlug && !post) {
+        const detail = await posts.select(columns).eq('slug', originalSlug).maybeSingle();
         post = detail.data;
         if (detail.error) result = detail;
         if (!post && editing && !detail.error) Astro.response.status = 404;
@@ -309,27 +315,27 @@ if (owner.verified) {
   }
   unread = await unreadCount;
 }
+const workspaceProps = { section, notice, items, post, originalSlug, preview, editing, search, filter, postCount,
+  postStatus, blogUrl, page: repoPage, hasNext, unread, inboxReady, selectedId: params.get('message') };
 ---
-{articleListRequest ? <AdminBlogResults {items} {originalSlug} {postCount} {postStatus} {blogUrl} page={repoPage} {hasNext} /> :
+{workspaceRequest ? <AdminTextWorkspace {...workspaceProps} /> :
 <Base title="Owner dashboard" description="Private portfolio publishing." privatePage adminBar={owner.verified} bodyClass={owner.verified ? 'admin-page' : undefined}>
   <div class:list={['admin', owner.verified ? 'wrap admin-workspace' : 'reading']}>
     {owner.verified ? <>
       <h1>Portfolio admin</h1>
       <nav class="admin-nav" aria-label="Admin sections">
-        {Object.entries(adminSections).map(([key, label]) => <a href={'/admin?section=' + key} aria-current={key === section ? 'page' : undefined}>
+        {Object.entries(adminSections).map(([key, label]) => <a href={'/admin?section=' + key} aria-current={key === section ? 'page' : undefined} data-admin-nav={key}>
           <AdminIcon name={key} />{label}
-          {key === 'inbox' && unread > 0 && <span class="badge admin-count" aria-label={unread + ' unread'}>{unread}</span>}
+          {key === 'inbox' && <span class="badge admin-count" data-inbox-count hidden={!unread} aria-label={unread + ' unread'}>{unread}</span>}
         </a>)}
       </nav>
-      {notice && !(section === 'photos' && ((canUpload && params.get('upload') === 'yes') || items.some(photo => photo.id === (editedPhotoId || params.get('photo'))))) && <p role="status">{notice}</p>}
-      <div class:list={['admin-main', 'admin-' + section]}>
-        {section === 'blog' && <AdminBlog {items} {post} {originalSlug} {preview} {editing} {search} {filter} {postCount} {postStatus} {blogUrl} page={repoPage} {hasNext} />}
-        {section === 'inbox' && <AdminInbox {items} {unread} {search} {filter} {inboxReady} {hasNext} page={repoPage} selectedId={params.get('message')} />}
+      {!textSection && notice && !(section === 'photos' && ((canUpload && params.get('upload') === 'yes') || items.some(photo => photo.id === (editedPhotoId || params.get('photo'))))) && <p role="status">{notice}</p>}
+      {textSection ? <AdminTextWorkspace {...workspaceProps} /> : <div class:list={['admin-main', 'admin-' + section]}>
         {section === 'photos' && <AdminPhotos {items} {albums} {album} {photoCategory} {photoSort} {photoTotal} {search} {canUpload} {photoUrl} {notice}
           selectedId={editedPhotoId || params.get('photo')} uploadOpen={params.get('upload') === 'yes'} />}
         {section === 'projects' && <AdminProjects projects={items} {repositories} {githubUnavailable} {syncedAt} {search}
           repoFilter={filter} {repoLanguage} {repoSort} page={repoPage} {projectUrl} />}
-      </div>
+      </div>}
     </> : <>
       <section class="page-intro"><h1>Portfolio admin</h1><p>Owner sign-in for portfolio publishing.</p></section>
       {notice && <p role="status">{notice}</p>}
@@ -357,7 +363,9 @@ if (owner.verified) {
 </Base>}
 <script>
   import { setupLiveFilters } from '../lib/admin-live-filters';
+  import { setupTextWorkspace } from '../lib/admin-text-workspace';
   setupLiveFilters();
+  setupTextWorkspace();
 
   document.addEventListener('click', async event => {
     const button = (event.target as Element).closest<HTMLButtonElement>('[data-copy-email]');

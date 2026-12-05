@@ -1,0 +1,11 @@
+---
+import AdminBlog from './AdminBlog.astro';
+import AdminInbox from './AdminInbox.astro';
+const { section, notice, ...props } = Astro.props;
+---
+<div data-admin-workspace={section} data-unread={props.unread}>
+  <p role="status" class="admin-filter-feedback" data-admin-notice>{notice}</p>
+  <div class:list={['admin-main', 'admin-' + section]}>
+    {section === 'blog' ? <AdminBlog {...props} /> : <AdminInbox {...props} />}
+  </div>
+</div>

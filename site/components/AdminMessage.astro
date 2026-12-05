@@ -1,0 +1,43 @@
+---
+import AdminIcon from './AdminIcon.astro';
+import { topicHeader, summary, date } from '../lib/admin-message.js';
+const { selected, actionUrl } = Astro.props;
+const subject = summary(selected);
+const reply = 'mailto:' + encodeURIComponent(selected.email).replace('%40', '@') + '?subject=' + encodeURIComponent('Re: ' + subject);
+const forward = 'mailto:?subject=' + encodeURIComponent('Fwd: ' + subject) + '&body=' + encodeURIComponent(
+  'Forwarded message\r\nFrom: ' + selected.name + ' <' + selected.email + '>\r\nDate: ' + date(selected.created_at) + '\r\n\r\n' + selected.message
+);
+---
+<article id="message-detail" class="inbox-detail" data-admin-view={selected.id} aria-labelledby="message-title">
+  <h3 id="message-title" tabindex="-1">{subject}</h3>
+  <header class="inbox-sender">
+    <span class="inbox-avatar" aria-hidden="true">{Array.from(selected.name)[0]?.toLocaleUpperCase()}</span>
+    <div><strong>{selected.name}</strong><div class="inbox-email"><span class="admin-muted">{selected.email}</span>
+      <button type="button" class="button secondary inbox-copy" data-copy-email={selected.email} aria-label="Copy email address" title="Copy email address"><AdminIcon name="copy" /></button>
+      <span class="admin-muted" data-copy-feedback aria-live="polite"></span>
+    </div></div>
+    <time class="admin-muted" datetime={selected.created_at}>{date(selected.created_at)}</time>
+    <form method="post" action={actionUrl}>
+      <input type="hidden" name="id" value={selected.id} />
+      <input type="hidden" name="starred" value={selected.starred ? 'no' : 'yes'} />
+      <button class:list={['btn btn-outline button secondary inbox-star', { 'is-starred': selected.starred }]} name="action" value="star-message" aria-label="Star message" aria-pressed={selected.starred}><AdminIcon name="star" /></button>
+    </form>
+  </header>
+  <div class="admin-message">{selected.message.replace(topicHeader, '').split(/(?:\r?\n[ \t]*){2,}/).map(paragraph => <p>{paragraph}</p>)}</div>
+  <div class="actions inbox-actions">
+    <a class="btn btn-primary button inbox-reply" href={reply}><AdminIcon name="reply" />Reply</a>
+    <a class="btn btn-outline button secondary" href={forward}><AdminIcon name="forward" />Forward</a>
+    <form method="post" action={actionUrl}>
+      <input type="hidden" name="id" value={selected.id} />
+      <input type="hidden" name="read" value={selected.read_at ? 'no' : 'yes'} />
+      <button class="btn btn-outline button secondary" name="action" value="mark-message"><AdminIcon name="inbox" />Mark as {selected.read_at ? 'unread' : 'read'}</button>
+    </form>
+    <details class="admin-confirm inbox-delete"><summary class="button secondary"><AdminIcon name="delete" />Delete</summary>
+      <form method="post" action={actionUrl}>
+        <input type="hidden" name="id" value={selected.id} />
+        <label><span><input type="checkbox" name="confirm" value="yes" required /> Permanently delete this message</span></label>
+        <button class="button secondary" name="action" value="delete-message">Delete message</button>
+      </form>
+    </details>
+  </div>
+</article>
