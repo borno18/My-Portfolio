@@ -1,15 +1,28 @@
 ---
+import { Image } from 'astro:assets';
 import Link from './Link.astro';
 import ProjectMedia from './ProjectMedia.astro';
+import examdock from '../assets/examdock.webp';
+import localdesk from '../assets/localdesk.webp';
 
 const { projects, heading = 'h3' } = Astro.props;
 const Heading = heading;
+const repositoryCovers = new Map([
+  ['github-1485000196', { src: localdesk, alt: 'LocalDesk’s iPad controls alongside a streamed Windows desktop' }],
+  ['github-1485032741', { src: examdock, alt: 'ExamDock’s compact exam countdown widget and schedule planner' }],
+]);
 ---
 <div class="project-list">
   {!projects.length && <p>No featured projects right now.</p>}
-  {projects.map(project => (
-    <article class:list={['project-row', { 'repository-row': !project.sections }]}>
-      {project.sections && <div class="project-visual"><ProjectMedia {project} /></div>}
+  {projects.map(project => {
+    const cover = repositoryCovers.get(project.slug);
+    return <article class:list={['project-row', { 'repository-row': !project.sections && !cover }]}>
+      {cover ? (
+        <div class="project-visual repository-visual">
+          <Image {...cover} width={1000} widths={[360, 560, 800, 1000]}
+            sizes="(max-width: 680px) 92vw, (max-width: 1200px) 46vw, 585px" format="webp" loading="lazy" />
+        </div>
+      ) : project.sections && <div class="project-visual"><ProjectMedia {project} /></div>}
       <div class="project-copy">
         <p class="meta">{project.type}</p>
         <Heading>{project.name}</Heading>
@@ -22,10 +35,12 @@ const Heading = heading;
           {project.evidence.map(([label, file, description]) => <li><Link href={project.repo + '/blob/HEAD/' + file}>{label}</Link> — {description}</li>)}
         </ul>}
       </div>
-    </article>
-  ))}
+    </article>;
+  })}
 </div>
 <style>
+  .repository-visual { background: #151c22; }
+  .repository-visual > :global(img) { object-fit: contain; object-position: center; }
   .project-evidence { margin: 0; padding-inline-start: 1.25rem; color: var(--muted); }
   .project-evidence li + li { margin-top: .35rem; }
 </style>
